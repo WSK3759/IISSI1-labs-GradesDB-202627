@@ -256,10 +256,25 @@ CREATE OR REPLACE TRIGGER t_biu_degrees_rn_max_credits
 BEFORE INSERT OR UPDATE ON degrees
 FOR EACH ROW
 BEGIN
-	
-	
+	DECLARE v_total_credits INT;
+	-- 1. sumar los creditos de todas las asignaturas para el NUEVO grado
+	-- - en INSERT, OLD vale NULL: se comprueba siempre
+	-- - en UPDATE, solo si cambia alguno de los tres (<=> trata NULL como un valor)
+	IF NOT (NEW.degree_id <=> OLD.degree_id AND NEW.degree_name <=> OLD.degree_name) THEN
+		-- Calcular el numero de créditos para el nuevo grado
+		SELECT SUM(s.credits) INTO v_total_credits
+		FROM subjects s
+		WHERE s.degree_id = NEW.degree_id;
+		-- Verificar regla de negocio
+		IF v_total_credits > 240 THEN
+			SIGNAL SQLSTATE '45000'
+				SET MESSAGE_TEXT = 'RN: Un grado no puede tener más de 240 créditos';
+		END IF;
+	END IF;
 END //
 DELIMITER ;
+
+-- 4. Trigger: Validar que un estudiante no pueda estar matriculado en más de 60 créditos por año académico.
 
 
 
