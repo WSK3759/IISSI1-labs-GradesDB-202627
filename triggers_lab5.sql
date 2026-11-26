@@ -247,6 +247,20 @@ END //
 DELIMITER ;
 
 
+-- EJERCICIOS PROPUESTOS
+-- 3. Trigger: Validar que un grado no pueda tener más de 240 créditos 
+-- en total sumando todas sus asignaturas
+
+DELIMITER //
+CREATE OR REPLACE TRIGGER t_biu_degrees_rn_max_credits
+BEFORE INSERT OR UPDATE ON degrees
+FOR EACH ROW
+BEGIN
+	
+	
+END //
+DELIMITER ;
+
 
 
 

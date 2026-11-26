@@ -151,6 +151,53 @@ END //
 DELIMITER ;
 
 
+-- EJERCICIOS PROPUESTOS
+-- 1. Función: f_count_student_grades(p_student_id INT, p_exam_call VARCHAR(20)) 
+-- que cuente cuántas notas tiene un estudiante en una convocatoria específica 
+
+DELIMITER //
+CREATE OR REPLACE FUNCTION f_count_student_grades (
+	p_student_id INT,
+	p_exam_call VARCHAR(20)
+)
+
+RETURNS INT
+DETERMINISTIC
+READS SQL DATA
+BEGIN
+	-- 1. consultar con un count el numero de grade_values para los parámetros dados
+	DECLARE v_grade_count INT;
+	SELECT COUNT(*) INTO v_grade_count
+	FROM grades gr
+	WHERE gr.student_id = p_student_id AND gr.exam_call = p_exam_call;
+
+	-- 2. return resultado
+	RETURN v_grade_count ;
+END //
+DELIMITER ;
+
+-- 2. Función: f_professor_total_credits(p_professor_id INT) 
+-- que calcule el total de créditos que imparte un profesor.
+DELIMITER //
+CREATE OR REPLACE FUNCTION f_professor_total_credits (p_professor_id INT)
+
+RETURNS INT
+DETERMINISTIC
+READS SQL DATA
+BEGIN
+	-- 1. consultar para el profesor dado su carga de creditos 
+	-- (presente en tabla teaching_loads)
+	DECLARE v_credits_count INT;
+	SELECT SUM(tl.credits) INTO v_credits_count
+	FROM teaching_loads tl 
+	WHERE tl.professor_id = p_professor_id
+	GROUP BY tl.professor_id ;
+	
+	-- 2 return variable
+	RETURN v_credits_count;	
+END //
+DELIMITER ;
+
 
 
 
