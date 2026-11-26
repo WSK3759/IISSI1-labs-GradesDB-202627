@@ -152,23 +152,101 @@ DELIMITER ;
 -- Triggers RN04 y RN07: Límites de grupos por estudiante
 -- RN04: un alumno solo puede estar en un grupo de teoría y en uno de
 -- laboratorio por asignatura
+-- RN07: el alumno debe estar matriculado en la asignatura del grupo.
 DELIMITER //
 CREATE OR REPLACE TRIGGER t_biu_students_groups_rn04_rn07
 BEFORE INSERT OR UPDATE ON group_enrollments
 FOR EACH ROW
 BEGIN 
-	-- 1. seleccionar el subject id la nueva asignatura
-	DECLARE v_new_subject INT;
+	DECLARE v_subject_id INT;
+	DECLARE v_activity VARCHAR(15);
+	DECLARE v_old_subject_id INT;
+	DECLARE v_old_activity VARCHAR(15);
 	
-	SELECT s.subject_id INTO v_new_subject
-	FROM subjects s 
-	JOIN groups
+	-- 1. asignatura y actividad del grupo nuevo
+	SELECT g.subject_id, g.activity INTO v_subject_id, v_activity 
+	FROM groups g 
+	WHERE g.group_id = NEW.group_id;
 	
-	-- IF f_student_group_limit (NEW.student_)
+	-- 2. asignatura y actividad del grupo anterior
+	-- en INSERT, OLD.group_id vale NULL y quedan a NULL
+	SET v_old_subject_id = (SELECT subject_id FROM groups WHERE group_id = OLD.group_id);
+	SET v_old_activity = (SELECT activity FROM groups WHERE group_id = OLD.group_id);
 	
 	
+	IF NOT f_is_student_enrolled (NEW.student_id, v_subject_id) THEN 
+		SIGNAL SQLSTATE '45000'
+			SET MESSAGE_TEXT = 'RN07: el alumno debe estar matriculado en la asignatura del grupo.';
+	END IF;
+	
+	-- RN04 solo se comprueba si el alumno entra en un grupo de otra asignatura
+	-- o actividad (cambiar de L1 a L2 de la misma asignatura está permitido)
+	-- En INSERT, OLD y las variables v_old_* valen NULL: se comprueba siempre
+	IF NOT (NEW.student_id <=> OLD.student_id
+		AND v_subject_id <=> v_old_subject_id
+		AND v_activity <=> V_old_activity)
+		AND f_student_group_limit (NEW.student_id, v_subject_id, v_activity) THEN
+			IF v_activity = 'Teoría' THEN
+				SIGNAL SQLSTATE '45000'
+					SET MESSAGE_TEXT = 'RN04: Solo puede haber un grupo de teoría por asignatura y alumno';
+			ELSE
+				SIGNAL SQLSTATE '45000'
+					SET MESSAGE_TEXT = 'RN04: Solo puede haber un grupo de laboratorio por asignatura y alumno';
+			END IF;
+	END IF;
 END //
 DELIMITER ;
+
+-- Trigger RN06: Límites de grupos por asignatura
+-- RN06: por asignatura y año académico, como máximo un grupo de teoría y dos
+-- de laboratorio
+/*
+DELIMITER //
+CREATE OR REPLACE TRIGGER t_biu_groups_rn06
+BEFORE INSERT OR UPDATE ON groups
+FOR EACH ROW
+BEGIN
+	-- 1. Obtener el subject_id, academic_year nuevos insertados
+	DECLARE v_subject_id INT;
+	DECLARE v_academic_year YEAR;
+	
+	SELECT g.subject_id, g.academic_year INTO v_subject_id, v_academic_year
+	FROM groups g
+	WHERE g.group_id = NEW.group_id;
+	
+	-- 2. Comprobar con la funcion f_subject_group_limit_reached si se ha alcanzado el limite para cada tipo de actividad
+	IF f_subject_group_limit_reached(v_subject_id, 'Teoría', v_academic_year) OR f_subject_group_limit_reached(v_subject_id, 'Laboratorio', v_academic_year) THEN
+		SIGNAL SQLSTATE '45000'
+			SET MESSAGE_TEXT = 'RN06: Solo puede haber 1 grupo de teoría y 2 de laboratorio por asignatura y año académico.';
+	END IF;
+END //
+DELIMITER ;
+*/
+DELIMITER //
+CREATE OR REPLACE TRIGGER t_biu_groups_rn06
+BEFORE INSERT OR UPDATE ON groups
+FOR EACH ROW
+BEGIN
+	-- Se comprueba si el grupo entra en otra asignatura, actividad o año:
+	-- - en INSERT, OLD vale NULL: se comprueba siempre
+	-- - en UPDATE, solo si cambia alguno de los tres (<=> trata NULL como un valor)
+	IF NOT (NEW.subject_id <=> OLD.subject_id
+			AND NEW.activity <=> OLD.activity
+			AND NEW.academic_year <=> OLD.academic_year) THEN
+			IF f_subject_group_limit_reached (NEW.subject_id, NEW.activity, NEW.academic_year) THEN
+				IF NEW.activity = 'Teoría' THEN
+					SIGNAL SQLSTATE '45000'
+						SET MESSAGE_TEXT = 'RN06: Solo puede existir un grupo de teoria por asignatura y año academico';
+				ELSE
+					SIGNAL SQLSTATE '45000'
+						SET MESSAGE_TEXT = 'RN06: Solo pueden existir dos grupos de laboratorio por asignatura y año academico';
+				END IF;
+			END IF;
+	END IF;
+END //
+DELIMITER ;
+
+
 
 
 
