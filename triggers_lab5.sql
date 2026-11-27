@@ -276,6 +276,80 @@ DELIMITER ;
 
 -- 4. Trigger: Validar que un estudiante no pueda estar matriculado en más de 60 créditos por año académico.
 
+-- FUNCION AUXLIAR: f_total_credits_student -> dado un alumno y un año academico, cuenta cuántos créditos está matriculado en ese año académico
+DELIMITER //
+CREATE OR REPLACE FUNCTION f_student_total_credits_year (p_student_id INT, p_academic_year YEAR)
+RETURNS INT
+DETERMINISTIC
+READS SQL DATA
+BEGIN
+	-- guardar el total de creditos
+	DECLARE v_total INT;
+	-- crear la consulta
+	SELECT DISTINCT COALESCE(SUM(sub.credits), 0) INTO v_total
+	FROM (
+		SELECT DISTINCT s.subject_id, s.credits
+		FROM subjects s
+		JOIN groups g ON s.subject_id = g.subject_id 
+		JOIN group_enrollments ge ON g.group_id = ge.group_id
+		WHERE ge.student_id = p_student_id AND g.academic_year = p_academic_year
+	) AS sub;
+	
+	RETURN v_total;
+END //
+DELIMITER ;
+
+
+DELIMITER //
+CREATE OR REPLACE TRIGGER t_biu_group_enrollments_rn_max_credits_per_student
+BEFORE INSERT OR UPDATE ON group_enrollments
+FOR EACH ROW
+BEGIN
+	DECLARE v_subject_id INT;
+	DECLARE v_academic_year YEAR;
+	DECLARE v_credits INT;
+	DECLARE v_already_in_subject INT;
+	DECLARE v_current_credits INT;
+	DECLARE v_new_total INT;
+
+
+	-- 1. obtener la asignatura, año academico, y creditos del nuevo grupo
+	SELECT subject_id, academic_year, INTO v_subject_id, v_academic_year
+	FROM groups
+	WHERE group_id = NEW.group_id;
+
+	SELECT credits INTO v_credits
+	FROM subjects
+	WHERE subject_id = v_subject_id;
+
+	-- 2. Comprobar si el estudiante ya estaba en algun grupo de esta misma asignatura ese año
+	-- (usando el operador <=> para ignorar la fila actual en caso de UPDATE)
+	SELECT COUNT(*) INTO v_already_in_subject
+	FROM group_enrollments ge 
+	JOIN groups g ON g.group_id = ge.group_id 
+	WHERE ge.student_id = NEW.student_id
+		AND g.subject_id = v_subject_id 
+		AND g.academic_year = v_academic_year
+		AND NOT (ge.group_id <=> OLD.group_id);
+	
+	-- 3. Calcular los creditos actuales matriculados en el año
+	SET v_current_credits = f_student_total_credits_year (NEW.student_id, v_academic_year)
+	
+	-- 4. Si la asignatura es nueva para el alumno en este año, sumamos sus creditos
+	IF v_already_in_subject = 0 THEN
+		SET v_new_total = v_current_credits + v_credits;
+	ELSE
+		SET v_new_total = v_current_credits;
+	END IF;
+	
+	-- 5. Abortar si la matricula supera los 60 creditos
+	IF new_total > 60 THEN
+		SIGNAL SQLSTATE '45000'
+			SET MESSAGE_TEXT = 'RN_CREDITS: El estudiante no puede estar matriculado en más de 60 créditos por año académico';
+	END IF;
+END //
+DELIMITER ;
+
 
 
 
